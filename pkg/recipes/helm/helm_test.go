@@ -240,3 +240,20 @@ func existsFile(fileName string) bool {
 		return true
 	}
 }
+
+func Test_DescriptionStaysOneArgument(t *testing.T) {
+	tests := []struct {
+		name, description, expected string
+	}{
+		{"double quote", `Jane "JD" Doe`, "Jane 'JD' Doe"},
+		{"tab and newline", "Jane\tDoe\n--dry-run", "Jane Doe --dry-run"},
+		{"placeholder tokens", "Jane" + commands.SpaceWithinQuote + commands.DoubleQuote + " Doe", "Jane Doe"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := commands.Create(`helm upgrade --description "` + quotableDescription(tt.description) + `"`)
+			assert.Equal(t, []string{"helm", "upgrade", "--description", tt.expected}, cmd.Args)
+		})
+	}
+}
