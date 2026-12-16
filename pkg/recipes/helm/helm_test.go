@@ -143,6 +143,59 @@ func Test_DeployExecutesExpectedCommandWithForceConflicts(t *testing.T) {
 	executorMock.AssertExpectations(t)
 }
 
+func Test_DeployExecutesExpectedCommandWithSafetySettings(t *testing.T) {
+	var deploymentSettings = DefaultDeploymentSettings
+	deploymentSettings.Wait = true
+	deploymentSettings.RollbackOnFailure = true
+	deploymentSettings.HistoryMax = 10
+	deploymentSettings.Description = `1.2.3 by Jane "JD" Doe via 42`
+	h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
+	executorMock.On("ExecuteWithProgressInfo", mock.MatchedBy(func(command string) bool {
+		return strings.Contains(command, "--rollback-on-failure") &&
+			strings.Contains(command, "--history-max 10") &&
+			strings.Contains(command, `--description "1.2.3 by Jane 'JD' Doe via 42"`)
+	})).Once()
+
+	// Act
+	err := h.Deploy()
+
+	// Assert
+	assert.NoError(t, err)
+
+	executorMock.AssertExpectations(t)
+}
+
+func Test_DeployOmitsSafetyFlagsByDefault(t *testing.T) {
+	h, executorMock := createSimpleHelmWithDefaultSettings("project")
+	executorMock.On("Execute", mock.MatchedBy(func(command string) bool {
+		return !strings.Contains(command, "--rollback-on-failure") &&
+			!strings.Contains(command, "--history-max") &&
+			!strings.Contains(command, "--description")
+	})).Once()
+
+	// Act
+	err := h.Deploy()
+
+	// Assert
+	assert.NoError(t, err)
+
+	executorMock.AssertExpectations(t)
+}
+
+func Test_DeployRejectsRollbackOnFailureWithoutWait(t *testing.T) {
+	var deploymentSettings = DefaultDeploymentSettings
+	deploymentSettings.RollbackOnFailure = true
+	h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
+
+	// Act
+	err := h.Deploy()
+
+	// Assert
+	assert.Error(t, err)
+
+	executorMock.AssertNotCalled(t, "Execute", mock.Anything)
+}
+
 func Test_GetVariablesOverrideFileNameReturnsSomething(t *testing.T) {
 	h, executorMock := createSimpleHelmWithDefaultSettings("project")
 	// helm upgrade with one value file is expected
