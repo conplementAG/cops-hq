@@ -107,8 +107,7 @@ func (h *helmWrapper) Deploy() error {
 	}
 
 	if h.deploymentSettings.Description != "" {
-		// the executor splits the command on spaces outside double quotes, so a quote inside the description would split it
-		helmCmd = fmt.Sprintf("%s --description \"%s\"", helmCmd, strings.ReplaceAll(h.deploymentSettings.Description, "\"", "'"))
+		helmCmd = fmt.Sprintf("%s --description \"%s\"", helmCmd, quotableDescription(h.deploymentSettings.Description))
 	}
 
 	var err error
@@ -147,4 +146,13 @@ func (h *helmWrapper) getValuesOverrideFilePath() string {
 
 func getVariablesFileName() string {
 	return "values.yaml"
+}
+
+// quotableDescription makes the description one double-quoted argument for commands.Create: that splits on any
+// whitespace but a plain space, ends the argument at a double quote, and replaces its own placeholder tokens.
+func quotableDescription(description string) string {
+	description = strings.Join(strings.Fields(description), " ")
+	description = strings.ReplaceAll(description, "\"", "'")
+	description = strings.ReplaceAll(description, commands.SpaceWithinQuote, "")
+	return strings.ReplaceAll(description, commands.DoubleQuote, "")
 }
