@@ -56,6 +56,26 @@ err = h.Deploy()
 
 ```
 
+## Deployment settings
+
+`helm.NewWithSettings` takes `helm.DeploymentSettings`; start from `helm.DefaultDeploymentSettings` and change what you need.
+All safety settings are off by default:
+
+```go
+settings := helm.DefaultDeploymentSettings
+settings.Wait = true
+// a failed upgrade is rolled back to the previous revision (requires Wait). Database migrations run by the
+// release are not rolled back.
+settings.RollbackOnFailure = true
+// keep only the last 10 revisions of the release
+settings.HistoryMax = 10
+// shown by `helm history`
+settings.Description = "1.2.3 by jane.doe via build 4711"
+h := helm.NewWithSettings(s.executor, "my-namespace", "my-chartname", filepath.Join(copshq.ProjectBasePath, "helm"), settings)
+```
+
+`RollbackOnFailure` uses the helm 4 flag `--rollback-on-failure`.
+
 ## Variable auto-populate from config file
 
 In the example above, a code snippet is included on how to auto-populate the variables from a config section. You could also combine

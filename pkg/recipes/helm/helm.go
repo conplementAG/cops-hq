@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"io/ioutil"
 	"path/filepath"
+	"strings"
 )
 
 // Helm is a wrapper around common helm functionality used for automated app deployments to kubernetes.
@@ -67,6 +68,10 @@ func (h *helmWrapper) Deploy() error {
 		return errors.New("[CopsHq][Helm] deployment setting 'WaitForJobs' could not be enabled without enabled 'Wait' flag")
 	}
 
+	if h.deploymentSettings.RollbackOnFailure && !h.deploymentSettings.Wait {
+		return errors.New("[CopsHq][Helm] deployment setting 'RollbackOnFailure' could not be enabled without enabled 'Wait' flag")
+	}
+
 	helmCmd := fmt.Sprintf("helm upgrade --namespace %s --install %s %s -f %s --timeout %s", h.namespace, h.chartName, h.helmDirectory, h.getValuesFilePath(), h.deploymentSettings.Timeout)
 
 	if h.variablesSet {
@@ -91,6 +96,19 @@ func (h *helmWrapper) Deploy() error {
 
 	if h.deploymentSettings.ForceConflicts {
 		helmCmd = fmt.Sprintf("%s --force-conflicts --server-side true", helmCmd)
+	}
+
+	if h.deploymentSettings.RollbackOnFailure {
+		helmCmd = fmt.Sprintf("%s --rollback-on-failure", helmCmd)
+	}
+
+	if h.deploymentSettings.HistoryMax > 0 {
+		helmCmd = fmt.Sprintf("%s --history-max %d", helmCmd, h.deploymentSettings.HistoryMax)
+	}
+
+	if h.deploymentSettings.Description != "" {
+		// the executor splits the command on spaces outside double quotes, so a quote inside the description would split it
+		helmCmd = fmt.Sprintf("%s --description \"%s\"", helmCmd, strings.ReplaceAll(h.deploymentSettings.Description, "\"", "'"))
 	}
 
 	var err error
