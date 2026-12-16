@@ -1,6 +1,8 @@
 package terraform
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -254,6 +256,142 @@ func Test_MultiplePlansCleanupCorrectly(t *testing.T) {
 	assertPlanFilesPresence(t, true, true, false)
 }
 
+func Test_PlanOnlySkipsPlanJsonWhenConfigured(t *testing.T) {
+	// Arrange
+	err := deleteDirectoryIfExists(".plans")
+	assert.NoError(t, err)
+
+	executor := &executorMock{}
+	executor.On("Execute", mock.MatchedBy(func(command string) bool {
+		return strings.Contains(command, "plan -input=false")
+	})).Once()
+
+	settings := DefaultDeploymentSettings
+	settings.SkipPlanJson = true
+	tf := createTerraform(executor, settings)
+	tf.SetVariables(nil)
+
+	// Act
+	err = tf.DeployFlow(true, false, false)
+
+	// Assert
+	assert.NoError(t, err)
+	executor.AssertExpectations(t)
+	assertPlanFilesPresence(t, false, true, true)
+}
+
+func Test_BackendBlobPlanStorage(t *testing.T) {
+	planPath := filepath.Join(".plans", projectName+".deploy.tfplan")
+	blobName := "plans/run-42/" + projectName + ".deploy.tfplan"
+
+	tests := []struct {
+		testName        string
+		planOnly        bool
+		useExistingPlan bool
+		runId           string
+		storedPlanHash  string
+		mockSetup       func(executor *executorMock)
+		expectError     bool
+		verify          func(t *testing.T)
+	}{
+		{"plan moves the plan to the backend, keeps only its hash and writes no JSON",
+			true, false, "run-42", "",
+			func(executor *executorMock) {
+				executor.On("Execute", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "plan -input=false")
+				})).Once()
+				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "az storage blob upload") && strings.Contains(command, "--name "+blobName)
+				})).Once()
+			},
+			false,
+			func(t *testing.T) {
+				assert.NoFileExists(t, planPath)
+				assert.NoFileExists(t, planPath+".json")
+				hash, err := os.ReadFile(planPath + ".sha256")
+				assert.NoError(t, err)
+				assert.Equal(t, sha256Hex("binary plan"), string(hash))
+			},
+		},
+		{"apply downloads the verified plan, applies and deletes it",
+			false, true, "run-42", sha256Hex("binary plan"),
+			func(executor *executorMock) {
+				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "az storage blob download") && strings.Contains(command, "--name "+blobName)
+				})).Once()
+				executor.On("Execute", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "apply -auto-approve")
+				})).Once()
+				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "az storage blob delete") && strings.Contains(command, "--name "+blobName)
+				})).Once()
+			},
+			false,
+			func(t *testing.T) {
+				assert.NoFileExists(t, planPath)
+			},
+		},
+		{"apply refuses a plan that differs from the created one",
+			false, true, "run-42", sha256Hex("another plan"),
+			func(executor *executorMock) {
+				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
+					return strings.Contains(command, "az storage blob download")
+				})).Once()
+			},
+			true,
+			func(t *testing.T) {
+				assert.NoFileExists(t, planPath)
+			},
+		},
+		{"a run id is required",
+			true, false, "", "",
+			func(executor *executorMock) {},
+			true,
+			nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.testName, func(t *testing.T) {
+			// Arrange
+			err := deleteDirectoryIfExists(".plans")
+			assert.NoError(t, err)
+
+			if tt.storedPlanHash != "" {
+				// the download is mocked, so the "downloaded" plan is put in place up front
+				assert.NoError(t, os.MkdirAll(".plans", os.ModePerm))
+				assert.NoError(t, os.WriteFile(planPath, []byte("binary plan"), 0644))
+				assert.NoError(t, os.WriteFile(planPath+".sha256", []byte(tt.storedPlanHash), 0644))
+			}
+
+			executor := &executorMock{planHasChanges: true}
+			tt.mockSetup(executor)
+
+			settings := DefaultDeploymentSettings
+			settings.PlanStorage = PlanStorageBackendBlob
+			settings.PlanRunId = tt.runId
+			tf := createTerraform(executor, settings)
+			tf.(*terraformWrapper).storageAccountKey = "key"
+			tf.SetVariables(nil)
+
+			// Act
+			err = tf.DeployFlow(tt.planOnly, tt.useExistingPlan, true)
+
+			// Assert
+			if tt.expectError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+			// the mock is strict, so an apply after a refused plan would already have failed the test
+			executor.AssertExpectations(t)
+			if tt.verify != nil {
+				tt.verify(t)
+			}
+		})
+	}
+}
+
 type executorMock struct {
 	mock.Mock
 	commands.Executor
@@ -267,6 +405,13 @@ func (e *executorMock) Execute(command string) (string, error) {
 	}
 
 	if strings.Contains(command, " plan ") {
+		// like terraform, write the binary plan to the -out file
+		for _, part := range strings.Fields(command) {
+			if strings.HasPrefix(part, "-out=") {
+				_ = os.WriteFile(strings.TrimPrefix(part, "-out="), []byte("binary plan"), 0644)
+			}
+		}
+
 		if e.planHasChanges {
 			// Simulate terraform plan exit code 2 (changes present) - cross-platform compatible
 			var cmd *exec.Cmd
@@ -314,6 +459,19 @@ func createSimpleTerraformWithDefaultSettings(executorMock *executorMock, projec
 		filepath.Join("."),
 		DefaultBackendStorageSettings,
 		DefaultDeploymentSettings)
+}
+
+func createTerraform(executorMock *executorMock, deploymentSettings DeploymentSettings) Terraform {
+	return New(executorMock, projectName, "1234", "3214",
+		"westeurope", "testrg", "storeaccount",
+		filepath.Join("."),
+		DefaultBackendStorageSettings,
+		deploymentSettings)
+}
+
+func sha256Hex(content string) string {
+	hash := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(hash[:])
 }
 
 func deleteDirectoryIfExists(dirPath string) error {
