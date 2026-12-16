@@ -96,6 +96,24 @@ The plans saved in .plans directory follow the naming convention: `<<project_nam
 Plaintext (command line output of terraform plan) and JSON versions (extra `terraform show -json` call output) of the same plan
 file are saved in the same place, with .txt and .json extensions respectively.
 
+The binary plan and the JSON contain all sensitive values in plain text, the .txt output does not. If the .plans directory is
+published (e.g. as a CI artifact), keep the secrets out of it with the deployment settings:
+
+```go
+settings := terraform.DefaultDeploymentSettings
+// no plan JSON (implied by PlanStorageBackendBlob)
+settings.SkipPlanJson = true
+// the binary plan goes to the blob container of the backend storage account, under plans/<run id>/
+settings.PlanStorage = terraform.PlanStorageBackendBlob
+// same value for the plan and the apply run, unique per run (e.g. the CI run id)
+settings.PlanRunId = os.Getenv("BUILD_BUILDID")
+```
+
+With `PlanStorageBackendBlob` the plan step uploads the plan and leaves only its SHA256 (`.sha256`) in .plans. Applying with
+`useExistingPlan` downloads the plan, refuses it if the hash differs, applies it and deletes it from the storage account. `Init`
+sets a lifecycle rule deleting plans that were never applied after 7 days. That rule replaces any other lifecycle
+management policy of the backend storage account.
+
 ## Variable auto-populate from config file
 
 In the example above, a code snippet is included on how to auto-populate the variables from a config section. You could also combine
