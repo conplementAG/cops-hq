@@ -282,7 +282,7 @@ func Test_PlanOnlySkipsPlanJsonWhenConfigured(t *testing.T) {
 
 func Test_BackendBlobPlanStorage(t *testing.T) {
 	planPath := filepath.Join(".plans", projectName+".deploy.tfplan")
-	blobName := "plans/run-42/" + projectName + ".deploy.tfplan"
+	blobName := "plans/terraform.tfstate/run-42/" + projectName + ".deploy.tfplan"
 
 	tests := []struct {
 		testName        string
