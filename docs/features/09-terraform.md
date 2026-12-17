@@ -112,9 +112,10 @@ settings.PlanRunId = os.Getenv("BUILD_BUILDID")
 ```
 
 With `PlanStorageBackendBlob` the plan step uploads the plan and leaves only its SHA256 (`.sha256`) in .plans. Applying with
-`useExistingPlan` downloads the plan, refuses it if the hash differs, applies it and deletes it from the storage account (a failed delete
-only logs a warning, the apply has already happened). `Init` adds a lifecycle rule to the backend storage account that
-deletes the plans of the container that were never applied after 7 days; the other lifecycle rules of the account are kept.
+`useExistingPlan` downloads the plan, refuses it if the hash differs and applies it. The plan stays in the storage account
+after the apply, so a rerun of a failed deployment job can download it again (Terraform refuses it if the state has changed
+since). `Init` adds a lifecycle rule to the backend storage account that deletes the plans of the container after 7 days;
+the other lifecycle rules of the account are kept. The plans hold the same secrets as the state next to them.
 
 ## Variable auto-populate from config file
 

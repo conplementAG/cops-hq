@@ -670,13 +670,6 @@ func (tf *terraformWrapper) forceApply(isDestroy bool) error {
 		return internal.ReturnErrorOrPanic(err)
 	}
 
-	if tf.usesBackendBlobPlanStorage() {
-		// the apply succeeded, so the deployment must go on; the lifecycle rule deletes the plan later
-		if err = tf.deletePlanFromBackend(path); err != nil {
-			logrus.Warnf("[CopsHq][Terraform] could not delete the applied plan from the backend storage account: %v", err)
-		}
-	}
-
 	return nil
 }
 

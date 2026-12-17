@@ -56,7 +56,7 @@ func (tf *terraformWrapper) ensurePlanExpiryPolicy() error {
 		"--query", "policy.rules", "--output", "json"))
 	error_handling.PanicOnAnyError = panicOnError
 	if err != nil {
-		if !strings.Contains(err.Error(), "NotFound") {
+		if !strings.Contains(err.Error(), "ManagementPolicyNotFound") {
 			return err
 		}
 		currentRules = ""
@@ -145,15 +145,6 @@ func (tf *terraformWrapper) downloadPlanFromBackend(terraformRelativePlanFilePat
 	}
 
 	return nil
-}
-
-func (tf *terraformWrapper) deletePlanFromBackend(terraformRelativePlanFilePath string) error {
-	panicOnError := error_handling.PanicOnAnyError
-	error_handling.PanicOnAnyError = false
-	defer func() { error_handling.PanicOnAnyError = panicOnError }()
-
-	_, err := tf.executor.ExecuteSilent(tf.blobCommand("delete", terraformRelativePlanFilePath))
-	return err
 }
 
 func (tf *terraformWrapper) blobCommand(action string, terraformRelativePlanFilePath string) string {
