@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"io/ioutil"
 	"path/filepath"
+	"strings"
 )
 
 // Helm is a wrapper around common helm functionality used for automated app deployments to kubernetes.
@@ -67,6 +68,10 @@ func (h *helmWrapper) Deploy() error {
 		return errors.New("[CopsHq][Helm] deployment setting 'WaitForJobs' could not be enabled without enabled 'Wait' flag")
 	}
 
+	if h.deploymentSettings.RollbackOnFailure && !h.deploymentSettings.Wait {
+		return errors.New("[CopsHq][Helm] deployment setting 'RollbackOnFailure' could not be enabled without enabled 'Wait' flag")
+	}
+
 	helmCmd := fmt.Sprintf("helm upgrade --namespace %s --install %s %s -f %s --timeout %s", h.namespace, h.chartName, h.helmDirectory, h.getValuesFilePath(), h.deploymentSettings.Timeout)
 
 	if h.variablesSet {
@@ -91,6 +96,18 @@ func (h *helmWrapper) Deploy() error {
 
 	if h.deploymentSettings.ForceConflicts {
 		helmCmd = fmt.Sprintf("%s --force-conflicts --server-side true", helmCmd)
+	}
+
+	if h.deploymentSettings.RollbackOnFailure {
+		helmCmd = fmt.Sprintf("%s --rollback-on-failure", helmCmd)
+	}
+
+	if h.deploymentSettings.HistoryMax > 0 {
+		helmCmd = fmt.Sprintf("%s --history-max %d", helmCmd, h.deploymentSettings.HistoryMax)
+	}
+
+	if h.deploymentSettings.Description != "" {
+		helmCmd = fmt.Sprintf("%s --description \"%s\"", helmCmd, quotableDescription(h.deploymentSettings.Description))
 	}
 
 	var err error
@@ -129,4 +146,13 @@ func (h *helmWrapper) getValuesOverrideFilePath() string {
 
 func getVariablesFileName() string {
 	return "values.yaml"
+}
+
+// quotableDescription makes the description one double-quoted argument for commands.Create: that splits on any
+// whitespace but a plain space, ends the argument at a double quote, and replaces its own placeholder tokens.
+func quotableDescription(description string) string {
+	description = strings.Join(strings.Fields(description), " ")
+	description = strings.ReplaceAll(description, "\"", "'")
+	description = strings.ReplaceAll(description, commands.SpaceWithinQuote, "")
+	return strings.ReplaceAll(description, commands.DoubleQuote, "")
 }

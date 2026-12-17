@@ -24,6 +24,11 @@ func (tf *terraformWrapper) persistPlanInAdditionalFormatsOnDisk(planAsPlaintext
 		return err
 	}
 
+	// a plan kept out of the .plans directory must not be left there as JSON either
+	if tf.deploymentSettings.SkipPlanJson || tf.usesBackendBlobPlanStorage() {
+		return nil
+	}
+
 	// 2. json form we need to get with an extra terraform call. Since init is already done, this will work
 	// also, we use the terraformRelativePlanFilePath since this is a terraform command, initialized with -chdir
 	jsonPlanOutput, err := tf.executor.Execute("terraform -chdir=" + tf.terraformDirectory + " show -json " + terraformRelativePlanFilePath)

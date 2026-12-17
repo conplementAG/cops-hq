@@ -108,6 +108,8 @@ type terraformWrapper struct {
 
 	storageSettings    BackendStorageSettings
 	deploymentSettings DeploymentSettings
+
+	storageAccountKey string
 }
 
 func (tf *terraformWrapper) Init() error {
@@ -229,6 +231,7 @@ func (tf *terraformWrapper) Init() error {
 	}
 
 	storageAccountKey = trimLinebreakSuffixes(storageAccountKey)
+	tf.storageAccountKey = storageAccountKey
 
 	logrus.Info("Creating the remote state blob container named " + tf.storageSettings.BlobContainerName + "...")
 	err = cmdutil.ExecuteWithRetry(
@@ -241,6 +244,14 @@ func (tf *terraformWrapper) Init() error {
 
 	if err != nil {
 		return internal.ReturnErrorOrPanic(err)
+	}
+
+	if tf.usesBackendBlobPlanStorage() {
+		logrus.Info("Setting the expiry of never applied terraform plans...")
+		err = tf.ensurePlanExpiryPolicy()
+		if err != nil {
+			return internal.ReturnErrorOrPanic(err)
+		}
 	}
 
 	if tf.deploymentSettings.AlwaysCleanLocalCache {
@@ -457,6 +468,11 @@ func (tf *terraformWrapper) plan(isDestroy bool) (string, error) {
 		return "", internal.ReturnErrorOrPanic(err)
 	}
 
+	err = tf.validatePlanStorageSettings()
+	if err != nil {
+		return "", internal.ReturnErrorOrPanic(err)
+	}
+
 	tfCommand := "terraform" +
 		" -chdir=" + tf.terraformDirectory +
 		" plan -input=false " +
@@ -499,6 +515,10 @@ func (tf *terraformWrapper) plan(isDestroy bool) (string, error) {
 	}(panicOnError)
 
 	plaintextPlanOutput, err := tf.executor.Execute(tfCommand)
+	if tf.usesBackendBlobPlanStorage() {
+		// the binary plan holds secrets in plain text, it must not stay in .plans even if a later step fails
+		defer os.Remove(filepath.Join(tf.terraformDirectory, localTerraformRelativePlanFilePath))
+	}
 	// terraform plan with -detailed-exitcode results in the following exit codes
 	// 0 = Succeeded with empty diff (no changes)
 	// 1 = Error
@@ -525,6 +545,13 @@ func (tf *terraformWrapper) plan(isDestroy bool) (string, error) {
 	err = tf.persistAnalysisResultOnDisk(localTerraformRelativePlanFilePath, isDestroy, planIsDirty)
 	if err != nil {
 		return "", internal.ReturnErrorOrPanic(err)
+	}
+
+	if tf.usesBackendBlobPlanStorage() {
+		err = tf.moveLocalPlanToBackend(localTerraformRelativePlanFilePath)
+		if err != nil {
+			return "", internal.ReturnErrorOrPanic(err)
+		}
 	}
 
 	return plaintextPlanOutput, nil
@@ -608,28 +635,33 @@ func (tf *terraformWrapper) forceApply(isDestroy bool) error {
 		return internal.ReturnErrorOrPanic(err)
 	}
 
+	err = tf.validatePlanStorageSettings()
+	if err != nil {
+		return internal.ReturnErrorOrPanic(err)
+	}
+
 	tfCommand := "terraform" +
 		" -chdir=" + tf.terraformDirectory +
 		" apply" +
 		" -auto-approve -input=false"
 
+	path, err := file_paths.GetLocalTerraformRelativePlanFilePath(tf.projectName, tf.terraformDirectory, isDestroy)
+	if err != nil {
+		return internal.ReturnErrorOrPanic(err)
+	}
+
 	if isDestroy {
 		tfCommand += " -destroy"
-		path, err := file_paths.GetLocalTerraformRelativePlanFilePath(tf.projectName, tf.terraformDirectory, true)
+	}
 
+	tfCommand += " \"" + path + "\""
+
+	if tf.usesBackendBlobPlanStorage() {
+		defer os.Remove(filepath.Join(tf.terraformDirectory, path))
+		err = tf.downloadPlanFromBackend(path)
 		if err != nil {
 			return internal.ReturnErrorOrPanic(err)
 		}
-
-		tfCommand += " \"" + path + "\""
-	} else {
-		path, err := file_paths.GetLocalTerraformRelativePlanFilePath(tf.projectName, tf.terraformDirectory, false)
-
-		if err != nil {
-			return internal.ReturnErrorOrPanic(err)
-		}
-
-		tfCommand += " \"" + path + "\""
 	}
 
 	_, err = tf.executor.Execute(tfCommand)
