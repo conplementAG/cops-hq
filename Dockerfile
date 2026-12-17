@@ -20,7 +20,7 @@ RUN apt-get update
 ARG AZURE_CLI_VERSION=2.91.0
 RUN echo "deb [arch=amd64] https://packages.microsoft.com/repos/azure-cli/ $(lsb_release -cs) main" > /etc/apt/sources.list.d/azure-cli.list && \
     curl -L https://packages.microsoft.com/keys/microsoft.asc | apt-key add - && \
-    apt-get install apt-transport-https  && \
+    apt-get install -y apt-transport-https  && \
     apt-get update && apt-get install -y azure-cli=${AZURE_CLI_VERSION}-1~bookworm  && \
     az version
 
