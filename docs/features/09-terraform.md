@@ -96,23 +96,25 @@ The plans saved in .plans directory follow the naming convention: `<<project_nam
 Plaintext (command line output of terraform plan) and JSON versions (extra `terraform show -json` call output) of the same plan
 file are saved in the same place, with .txt and .json extensions respectively.
 
-The binary plan and the JSON contain all sensitive values in plain text, the .txt output does not. If the .plans directory is
-published (e.g. as a CI artifact), keep the secrets out of it with the deployment settings:
+The binary plan and the JSON contain all sensitive values in plain text. The .txt output redacts only the values Terraform
+knows to be sensitive (variables, outputs and resource attributes marked `sensitive`); any other secret appears in it as well.
+If the .plans directory is published (e.g. as a CI artifact), keep the binary plan and the JSON out of it with the deployment
+settings, and mark the secrets of your configuration as sensitive:
 
 ```go
 settings := terraform.DefaultDeploymentSettings
 // no plan JSON (implied by PlanStorageBackendBlob)
 settings.SkipPlanJson = true
-// the binary plan goes to the blob container of the backend storage account, under plans/<run id>/
+// the binary plan goes to the blob container of the backend storage account, under plans/<state key>/<run id>/
 settings.PlanStorage = terraform.PlanStorageBackendBlob
 // same value for the plan and the apply run, unique per run (e.g. the CI run id)
 settings.PlanRunId = os.Getenv("BUILD_BUILDID")
 ```
 
 With `PlanStorageBackendBlob` the plan step uploads the plan and leaves only its SHA256 (`.sha256`) in .plans. Applying with
-`useExistingPlan` downloads the plan, refuses it if the hash differs, applies it and deletes it from the storage account. `Init`
-sets a lifecycle rule deleting plans that were never applied after 7 days. That rule replaces any other lifecycle
-management policy of the backend storage account.
+`useExistingPlan` downloads the plan, refuses it if the hash differs, applies it and deletes it from the storage account (a failed delete
+only logs a warning, the apply has already happened). `Init` adds a lifecycle rule to the backend storage account that
+deletes the plans of the container that were never applied after 7 days; the other lifecycle rules of the account are kept.
 
 ## Variable auto-populate from config file
 

@@ -3,13 +3,17 @@ package terraform
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/conplementag/cops-hq/v2/pkg/error_handling"
 )
 
 const planBlobPrefix = "plans"
@@ -38,20 +42,63 @@ func (tf *terraformWrapper) validatePlanStorageSettings() error {
 }
 
 func (tf *terraformWrapper) planBlobName(terraformRelativePlanFilePath string) string {
-	return path.Join(planBlobPrefix, tf.deploymentSettings.PlanRunId, filepath.Base(terraformRelativePlanFilePath))
+	return path.Join(planBlobPrefix, tf.storageSettings.BlobContainerKey, tf.deploymentSettings.PlanRunId, filepath.Base(terraformRelativePlanFilePath))
 }
 
-// ensurePlanExpiryPolicy sets the storage account's lifecycle management policy to a single rule deleting the plans
-// after planExpiryDays. The policy replaces any other lifecycle rule of the account.
+// ensurePlanExpiryPolicy adds or updates the rule deleting the plans of this container after planExpiryDays, and keeps
+// every other lifecycle rule of the storage account: creating a management policy replaces the whole policy.
 func (tf *terraformWrapper) ensurePlanExpiryPolicy() error {
-	policy := fmt.Sprintf(`{"rules":[{"enabled":true,"name":"expire-terraform-plans","type":"Lifecycle","definition":{"actions":{"baseBlob":{"delete":{"daysAfterModificationGreaterThan":%d}}},"filters":{"blobTypes":["blockBlob"],"prefixMatch":["%s/%s/"]}}}]}`,
-		planExpiryDays, tf.storageSettings.BlobContainerName, planBlobPrefix)
+	panicOnError := error_handling.PanicOnAnyError
+	error_handling.PanicOnAnyError = false
+	currentRules, err := tf.executor.ExecuteCmd(exec.Command("az", "storage", "account", "management-policy", "show",
+		"--account-name", tf.stateStorageAccountName,
+		"--resource-group", tf.resourceGroupName,
+		"--query", "policy.rules", "--output", "json"))
+	error_handling.PanicOnAnyError = panicOnError
+	if err != nil {
+		if !strings.Contains(err.Error(), "NotFound") {
+			return err
+		}
+		currentRules = ""
+	}
 
-	_, err := tf.executor.ExecuteCmd(exec.Command("az", "storage", "account", "management-policy", "create",
+	policy, err := policyWithPlanExpiryRule(currentRules, tf.storageSettings.BlobContainerName)
+	if err != nil {
+		return err
+	}
+
+	_, err = tf.executor.ExecuteCmd(exec.Command("az", "storage", "account", "management-policy", "create",
 		"--account-name", tf.stateStorageAccountName,
 		"--resource-group", tf.resourceGroupName,
 		"--policy", policy))
 	return err
+}
+
+// policyWithPlanExpiryRule returns the policy of the given rules with the plan expiry rule of the container added or
+// replaced. The rule is named per container, so containers sharing an account keep their own rules.
+func policyWithPlanExpiryRule(currentRulesJson string, containerName string) (string, error) {
+	var rules []map[string]any
+	if strings.TrimSpace(currentRulesJson) != "" {
+		if err := json.Unmarshal([]byte(currentRulesJson), &rules); err != nil {
+			return "", fmt.Errorf("[CopsHq][Terraform] cannot read the lifecycle rules of the storage account: %w", err)
+		}
+	}
+
+	// rule names are alphanumeric only
+	ruleName := "expireterraformplans" + strings.ReplaceAll(containerName, "-", "")
+	rules = slices.DeleteFunc(rules, func(rule map[string]any) bool { return rule["name"] == ruleName })
+	rules = append(rules, map[string]any{
+		"enabled": true,
+		"name":    ruleName,
+		"type":    "Lifecycle",
+		"definition": map[string]any{
+			"actions": map[string]any{"baseBlob": map[string]any{"delete": map[string]any{"daysAfterModificationGreaterThan": planExpiryDays}}},
+			"filters": map[string]any{"blobTypes": []string{"blockBlob"}, "prefixMatch": []string{containerName + "/" + planBlobPrefix + "/"}},
+		},
+	})
+
+	policy, err := json.Marshal(map[string]any{"rules": rules})
+	return string(policy), err
 }
 
 func (tf *terraformWrapper) moveLocalPlanToBackend(terraformRelativePlanFilePath string) error {
@@ -101,6 +148,10 @@ func (tf *terraformWrapper) downloadPlanFromBackend(terraformRelativePlanFilePat
 }
 
 func (tf *terraformWrapper) deletePlanFromBackend(terraformRelativePlanFilePath string) error {
+	panicOnError := error_handling.PanicOnAnyError
+	error_handling.PanicOnAnyError = false
+	defer func() { error_handling.PanicOnAnyError = panicOnError }()
+
 	_, err := tf.executor.ExecuteSilent(tf.blobCommand("delete", terraformRelativePlanFilePath))
 	return err
 }
