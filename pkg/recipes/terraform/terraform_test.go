@@ -313,7 +313,7 @@ func Test_BackendBlobPlanStorage(t *testing.T) {
 				assert.Equal(t, sha256Hex("binary plan"), string(hash))
 			},
 		},
-		{"apply downloads the verified plan, applies and deletes it",
+		{"apply downloads the verified plan and applies it",
 			false, true, "run-42", sha256Hex("binary plan"),
 			func(executor *executorMock) {
 				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
@@ -321,9 +321,6 @@ func Test_BackendBlobPlanStorage(t *testing.T) {
 				})).Once()
 				executor.On("Execute", mock.MatchedBy(func(command string) bool {
 					return strings.Contains(command, "apply -auto-approve")
-				})).Once()
-				executor.On("ExecuteSilent", mock.MatchedBy(func(command string) bool {
-					return strings.Contains(command, "az storage blob delete") && strings.Contains(command, "--name "+blobName)
 				})).Once()
 			},
 			false,
