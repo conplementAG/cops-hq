@@ -107,7 +107,8 @@ settings := terraform.DefaultDeploymentSettings
 settings.SkipPlanJson = true
 // the binary plan goes to the blob container of the backend storage account, under plans/<state key>/<run id>/
 settings.PlanStorage = terraform.PlanStorageBackendBlob
-// same value for the plan and the apply run, unique per run (e.g. the CI run id)
+// same value for the plan and the apply run, unique per run (e.g. the CI run id): up to 100 letters, digits, '.', '_'
+// and '-', starting with a letter or digit and not ending with a dot
 settings.PlanRunId = os.Getenv("BUILD_BUILDID")
 ```
 
