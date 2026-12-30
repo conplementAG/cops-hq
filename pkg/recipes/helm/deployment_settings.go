@@ -19,8 +19,8 @@ type DeploymentSettings struct {
 	OverrideValuePath string
 	// if set, a failed upgrade is rolled back to the previous release (--rollback-on-failure, --atomic with helm 3). Requires Wait.
 	RollbackOnFailure bool
-	// maximum number of revisions kept per release, 0 keeps the helm default
-	HistoryMax int
+	// maximum number of revisions kept per release, 0 for no limit. nil leaves it to helm (default 10).
+	HistoryMax *int
 	// custom description stored with the release revision, shown by helm history
 	Description string
 }
@@ -34,6 +34,6 @@ var DefaultDeploymentSettings = DeploymentSettings{
 	Timeout:           5 * time.Minute,
 	OverrideValuePath: "",
 	RollbackOnFailure: false,
-	HistoryMax:        0,
+	HistoryMax:        nil,
 	Description:       "",
 }
