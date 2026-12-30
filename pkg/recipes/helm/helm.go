@@ -107,8 +107,8 @@ func (h *helmWrapper) Deploy() error {
 		helmCmd = fmt.Sprintf("%s %s", helmCmd, rollbackFlag)
 	}
 
-	if h.deploymentSettings.HistoryMax > 0 {
-		helmCmd = fmt.Sprintf("%s --history-max %d", helmCmd, h.deploymentSettings.HistoryMax)
+	if h.deploymentSettings.HistoryMax != nil {
+		helmCmd = fmt.Sprintf("%s --history-max %d", helmCmd, *h.deploymentSettings.HistoryMax)
 	}
 
 	if h.deploymentSettings.Description != "" {

@@ -67,8 +67,8 @@ settings.Wait = true
 // a failed upgrade is rolled back to the previous revision (requires Wait). Database migrations run by the
 // release are not rolled back.
 settings.RollbackOnFailure = true
-// keep only the last 10 revisions of the release
-settings.HistoryMax = 10
+// keep only the last 10 revisions of the release; new(0) keeps all of them, nil (the default) leaves it to helm
+settings.HistoryMax = new(10)
 // shown by `helm history`
 settings.Description = "1.2.3 by jane.doe via build 4711"
 h := helm.NewWithSettings(s.executor, "my-namespace", "my-chartname", filepath.Join(copshq.ProjectBasePath, "helm"), settings)

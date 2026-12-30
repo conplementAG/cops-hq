@@ -148,7 +148,7 @@ func Test_DeployExecutesExpectedCommandWithSafetySettings(t *testing.T) {
 	var deploymentSettings = DefaultDeploymentSettings
 	deploymentSettings.Wait = true
 	deploymentSettings.RollbackOnFailure = true
-	deploymentSettings.HistoryMax = 10
+	deploymentSettings.HistoryMax = new(10)
 	deploymentSettings.Description = `1.2.3 by Jane "JD" Doe via 42`
 	h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
 	executorMock.helmVersion = "v4.3.0"
@@ -182,6 +182,34 @@ func Test_DeployOmitsSafetyFlagsByDefault(t *testing.T) {
 	assert.NoError(t, err)
 
 	executorMock.AssertExpectations(t)
+}
+
+func Test_DeployPassesHistoryMaxOnlyWhenSet(t *testing.T) {
+	tests := []struct {
+		name         string
+		historyMax   *int
+		expectedFlag string
+	}{
+		{"not set leaves it to helm", nil, ""},
+		{"zero is no limit", new(0), " --history-max 0"},
+		{"a limit", new(5), " --history-max 5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var deploymentSettings = DefaultDeploymentSettings
+			deploymentSettings.HistoryMax = tt.historyMax
+			h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
+			executorMock.On("Execute", mock.MatchedBy(func(command string) bool {
+				return strings.HasSuffix(command, "--timeout 5m0s"+tt.expectedFlag)
+			})).Once()
+
+			err := h.Deploy()
+
+			assert.NoError(t, err)
+			executorMock.AssertExpectations(t)
+		})
+	}
 }
 
 func Test_DeployUsesTheRollbackFlagOfTheHelmVersion(t *testing.T) {
