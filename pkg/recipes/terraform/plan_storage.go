@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -19,6 +20,10 @@ import (
 const planBlobPrefix = "plans"
 
 const planExpiryDays = 7
+
+// planRunIdRegex keeps the run id one argument of the az command and one folder below planBlobPrefix, the only place where
+// plans expire. Azure advises against path segments that end with a dot.
+var planRunIdRegex = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,98}[A-Za-z0-9_-])?$`)
 
 func (tf *terraformWrapper) usesBackendBlobPlanStorage() bool {
 	return tf.deploymentSettings.PlanStorage == PlanStorageBackendBlob
@@ -31,6 +36,10 @@ func (tf *terraformWrapper) validatePlanStorageSettings() error {
 	case PlanStorageBackendBlob:
 		if tf.deploymentSettings.PlanRunId == "" {
 			return errors.New("[CopsHq][Terraform] deployment setting 'PlanRunId' is required for plan storage 'backend-blob'")
+		}
+		if !planRunIdRegex.MatchString(tf.deploymentSettings.PlanRunId) {
+			return fmt.Errorf("[CopsHq][Terraform] deployment setting 'PlanRunId' is invalid: %q. Allowed are up to 100 letters, "+
+				"digits, '.', '_' and '-', starting with a letter or digit and not ending with a dot", tf.deploymentSettings.PlanRunId)
 		}
 		if tf.storageAccountKey == "" {
 			return errors.New("[CopsHq][Terraform] plan storage 'backend-blob' requires Init() to be called first")

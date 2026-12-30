@@ -2,6 +2,7 @@ package terraform
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,47 @@ func Test_PolicyWithPlanExpiryRuleKeepsOtherRules(t *testing.T) {
 			}
 			assert.Equal(t, tt.expectedNames, names)
 			assert.Contains(t, policy, `"prefixMatch":["tf-state/plans/"]`)
+		})
+	}
+}
+
+func Test_PlanRunIdIsValidated(t *testing.T) {
+	tests := []struct {
+		name      string
+		planRunId string
+		valid     bool
+	}{
+		{"build id", "4711", true},
+		{"single character", "1", true},
+		{"build number", "20261230.1", true},
+		{"all allowed characters", "Release_1.35-rc", true},
+		{"longest", strings.Repeat("a", 100), true},
+		{"too long", strings.Repeat("a", 101), false},
+		{"empty", "", false},
+		{"space", "release 1.35", false},
+		{"additional az option", "1 --account-name other", false},
+		{"leading dash", "--name", false},
+		{"slash", "feat/x", false},
+		{"backslash", "feat\\x", false},
+		{"parent folder", "..", false},
+		{"path out of the plans folder", "../../x", false},
+		{"trailing dot", "x.", false},
+		{"trailing newline", "4711\n", false},
+		{"quote", "4711\"", false},
+		{"url characters", "a?b#c", false},
+		{"not ASCII", "Bün", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tf := &terraformWrapper{
+				storageAccountKey:  "key",
+				deploymentSettings: DeploymentSettings{PlanStorage: PlanStorageBackendBlob, PlanRunId: tt.planRunId},
+			}
+
+			err := tf.validatePlanStorageSettings()
+
+			assert.Equal(t, tt.valid, err == nil, err)
 		})
 	}
 }

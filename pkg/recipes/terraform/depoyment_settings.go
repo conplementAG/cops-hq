@@ -19,7 +19,8 @@ type DeploymentSettings struct {
 	PlanStorage  PlanStorage
 	// PlanRunId is part of the blob name of a plan stored with PlanStorageBackendBlob, so that parallel runs against
 	// the same backend do not overwrite each other's plans. Required for PlanStorageBackendBlob, plan and apply must
-	// use the same value (e.g. the CI run id).
+	// use the same value (e.g. the CI run id). Up to 100 letters, digits, '.', '_' and '-', starting with a letter or
+	// digit and not ending with a dot.
 	PlanRunId string
 }
 
