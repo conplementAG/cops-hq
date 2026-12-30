@@ -17,7 +17,7 @@ type DeploymentSettings struct {
 	Timeout time.Duration
 	// Override path to values.yaml/values.override.yaml
 	OverrideValuePath string
-	// if set, a failed upgrade is rolled back to the previous release (--rollback-on-failure, helm 4). Requires Wait.
+	// if set, a failed upgrade is rolled back to the previous release (--rollback-on-failure, --atomic with helm 3). Requires Wait.
 	RollbackOnFailure bool
 	// maximum number of revisions kept per release, 0 keeps the helm default
 	HistoryMax int

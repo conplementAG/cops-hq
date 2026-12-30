@@ -74,7 +74,7 @@ settings.Description = "1.2.3 by jane.doe via build 4711"
 h := helm.NewWithSettings(s.executor, "my-namespace", "my-chartname", filepath.Join(copshq.ProjectBasePath, "helm"), settings)
 ```
 
-`RollbackOnFailure` uses the helm 4 flag `--rollback-on-failure`.
+`RollbackOnFailure` uses `--rollback-on-failure`, or `--atomic` when helm 3 is installed.
 
 ## Variable auto-populate from config file
 

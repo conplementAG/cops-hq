@@ -15,6 +15,7 @@ import (
 type executorMock struct {
 	mock.Mock
 	commands.Executor
+	helmVersion string
 }
 
 func Test_SetVariablesCanCreateVariablesFile(t *testing.T) {
@@ -150,6 +151,7 @@ func Test_DeployExecutesExpectedCommandWithSafetySettings(t *testing.T) {
 	deploymentSettings.HistoryMax = 10
 	deploymentSettings.Description = `1.2.3 by Jane "JD" Doe via 42`
 	h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
+	executorMock.helmVersion = "v4.3.0"
 	executorMock.On("ExecuteWithProgressInfo", mock.MatchedBy(func(command string) bool {
 		return strings.Contains(command, "--rollback-on-failure") &&
 			strings.Contains(command, "--history-max 10") &&
@@ -180,6 +182,37 @@ func Test_DeployOmitsSafetyFlagsByDefault(t *testing.T) {
 	assert.NoError(t, err)
 
 	executorMock.AssertExpectations(t)
+}
+
+func Test_DeployUsesTheRollbackFlagOfTheHelmVersion(t *testing.T) {
+	tests := []struct {
+		helmVersion  string
+		expectedFlag string
+	}{
+		{"v3.21.0", "--atomic"},
+		{"v4.0.0", "--rollback-on-failure"},
+		{"unknown", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.helmVersion, func(t *testing.T) {
+			var deploymentSettings = DefaultDeploymentSettings
+			deploymentSettings.Wait = true
+			deploymentSettings.RollbackOnFailure = true
+			h, executorMock := createWithDeploymentSettings("project", deploymentSettings)
+			executorMock.helmVersion = tt.helmVersion
+			if tt.expectedFlag != "" {
+				executorMock.On("ExecuteWithProgressInfo", mock.MatchedBy(func(command string) bool {
+					return strings.HasSuffix(command, "--wait "+tt.expectedFlag)
+				})).Once()
+			}
+
+			err := h.Deploy()
+
+			assert.Equal(t, tt.expectedFlag == "", err != nil, err)
+			executorMock.AssertExpectations(t)
+		})
+	}
 }
 
 func Test_DeployRejectsRollbackOnFailureWithoutWait(t *testing.T) {
@@ -213,6 +246,10 @@ func Test_GetVariablesOverrideFileNameReturnsSomething(t *testing.T) {
 func (e *executorMock) Execute(command string) (string, error) {
 	e.Called(command)
 	return "success", nil
+}
+
+func (e *executorMock) ExecuteSilent(command string) (string, error) {
+	return e.helmVersion, nil
 }
 
 func (e *executorMock) ExecuteWithProgressInfo(command string) (string, error) {

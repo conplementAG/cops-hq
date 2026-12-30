@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/conplementag/cops-hq/v2/internal"
+	"github.com/conplementag/cops-hq/v2/internal/cmdutil"
 	"github.com/conplementag/cops-hq/v2/pkg/commands"
 	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
@@ -99,7 +100,11 @@ func (h *helmWrapper) Deploy() error {
 	}
 
 	if h.deploymentSettings.RollbackOnFailure {
-		helmCmd = fmt.Sprintf("%s --rollback-on-failure", helmCmd)
+		rollbackFlag, err := h.getRollbackFlag()
+		if err != nil {
+			return internal.ReturnErrorOrPanic(err)
+		}
+		helmCmd = fmt.Sprintf("%s %s", helmCmd, rollbackFlag)
 	}
 
 	if h.deploymentSettings.HistoryMax > 0 {
@@ -122,6 +127,20 @@ func (h *helmWrapper) Deploy() error {
 	}
 
 	return nil
+}
+
+// getRollbackFlag returns the flag that rolls back a failed upgrade: helm 4 renamed --atomic, and helm 3 does not know
+// the new name.
+func (h *helmWrapper) getRollbackFlag() (string, error) {
+	version, err := cmdutil.DetectHelmVersion(h.executor.ExecuteSilent)
+	if err != nil {
+		return "", err
+	}
+
+	if version.Major() < 4 {
+		return "--atomic", nil
+	}
+	return "--rollback-on-failure", nil
 }
 
 func (h *helmWrapper) GetVariablesOverrideFileName() string {
