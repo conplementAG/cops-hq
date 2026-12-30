@@ -8,6 +8,7 @@ import (
 
 	semver "github.com/Masterminds/semver/v3"
 	"github.com/conplementag/cops-hq/v2/internal"
+	"github.com/conplementag/cops-hq/v2/internal/cmdutil"
 	"github.com/conplementag/cops-hq/v2/pkg/error_handling"
 	"github.com/sirupsen/logrus"
 )
@@ -93,16 +94,13 @@ func (hq *hqContainer) checkAzureCli() error {
 
 func (hq *hqContainer) checkHelm() error {
 	logrus.Info("Checking helm...")
-	helmVersion, err := hq.Executor.Execute("helm version --template={{.Version}}")
+	installedVersion, err := cmdutil.DetectHelmVersion(hq.Executor.Execute)
 
 	if err != nil {
 		return err
 	}
 
-	helmVersion = strings.TrimSuffix(helmVersion, "%") // some systems add % to the output
-
 	versionConstraint, _ := semver.NewConstraint(">=" + ExpectedMinHelmVersion)
-	installedVersion, _ := semver.NewVersion(helmVersion)
 
 	if !versionConstraint.Check(installedVersion) {
 		return fmt.Errorf("helm version mismatch. expected >= %v, got %v", ExpectedMinHelmVersion, installedVersion)
