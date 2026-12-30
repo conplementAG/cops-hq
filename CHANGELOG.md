@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.48.0](https://github.com/conplementAG/cops-hq/compare/v2.47.0...v2.48.0) (2026-12-30)
+
+
+### Features
+
+* **helm:** add opt-in rollback-on-failure, history-max and description settings ([83a4859](https://github.com/conplementAG/cops-hq/commit/83a485977102e07c694511560c749cce268342ce))
+* **terraform:** add opt-in plan JSON skip and plan storage in the backend storage account ([68b3f81](https://github.com/conplementAG/cops-hq/commit/68b3f8140d18b6dc6421475d34ca95f5981ee9ed))
+
+
+### Bug Fixes
+
+* **docker:** install apt-transport-https non-interactively ([1b73438](https://github.com/conplementAG/cops-hq/commit/1b73438a1b7c60ea9ad5d41e80f3e6e372b85c56))
+* **helm:** keep the release description one argument ([bc8181d](https://github.com/conplementAG/cops-hq/commit/bc8181daad52cb30d8ff7ab599158e55ecf63ac2))
+* **helm:** support an unlimited release history with HistoryMax ([ccdd1f6](https://github.com/conplementAG/cops-hq/commit/ccdd1f61fe92ce46d044cb66edff6fa999ab6ad9))
+* **helm:** use --atomic for RollbackOnFailure with helm 3 ([9852576](https://github.com/conplementAG/cops-hq/commit/9852576d2c33193bc5145a9e810a3ffcba55ce3d))
+* **terraform:** keep other lifecycle rules, key the plan blob by state and only warn on a failed plan delete ([c50d622](https://github.com/conplementAG/cops-hq/commit/c50d622a61f26189501100194d8e57a693b5333e))
+* **terraform:** keep the applied plan for reruns and only treat a missing management policy as empty ([aad05b3](https://github.com/conplementAG/cops-hq/commit/aad05b3f701f90d351c108a646032ecfd459da83))
+* **terraform:** reject plan run ids that are not a safe blob folder name ([5d835d1](https://github.com/conplementAG/cops-hq/commit/5d835d1a17d59a1c5236c49d70de52d562d1ab03))
+
 ## [2.47.0](https://github.com/conplementAG/cops-hq/compare/v2.46.0...v2.47.0) (2026-10-12)
 
 
