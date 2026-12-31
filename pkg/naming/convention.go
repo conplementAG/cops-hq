@@ -2,8 +2,6 @@ package naming
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/ahmetb/go-linq/v4"
@@ -47,7 +45,7 @@ var namingConventions = []namingConvention{
 	{resources.Bastion, 3, 64, true, true, true, CaseInsensitive},
 	{resources.UserAssignedIdentity, 3, 90, true, true, true, CaseInsensitive},
 	{resources.NetworkSecurityGroup, 3, 80, true, true, true, CaseInsensitive},
-	{resources.LogAnalyticsWorkspace, 3, 90, false, true, true, CaseInsensitive},
+	{resources.LogAnalyticsWorkspace, 3, 90, true, true, true, CaseInsensitive},
 	{resources.AzureCacheForRedis, 1, 63, true, true, false, CaseInsensitive},
 	{resources.AzureManagedRedis, 1, 63, true, true, false, CaseInsensitive},
 	{resources.LoadBalancer, 1, 80, true, true, true, CaseInsensitive},
@@ -85,8 +83,10 @@ func (r namingConvention) isValid(value string) (bool, error) {
 		return false, NewNamingError(fmt.Sprintf("Max length of %d chars for name '%s' exceeded", r.MaxLength, value))
 	}
 
-	if regexp.MustCompile(r.getRegexPattern(len(value))).MatchString(value) == false {
-		return false, NewNamingError(fmt.Sprintf("Invalid char in name '%s' used", value))
+	for _, char := range value {
+		if !r.allowsCharacter(char) {
+			return false, NewNamingError(fmt.Sprintf("Invalid char in name '%s' used", value))
+		}
 	}
 
 	if r.Case == UpperCase && strings.ToUpper(value) != value {
@@ -100,15 +100,14 @@ func (r namingConvention) isValid(value string) (bool, error) {
 	return true, nil
 }
 
-func (r namingConvention) getRegexPattern(length int) string {
-	var patterns []string
-	patterns = append(patterns, "\\w")
-	if r.Underscore {
-		patterns = append(patterns, "_")
+func (r namingConvention) allowsCharacter(char rune) bool {
+	switch char {
+	case '_':
+		return r.Underscore
+	case '-':
+		return r.Hyphen
+	default:
+		return r.Alphanumeric && (char >= 'a' && char <= 'z' ||
+			char >= 'A' && char <= 'Z' || char >= '0' && char <= '9')
 	}
-	if r.Hyphen {
-		patterns = append(patterns, "-")
-	}
-
-	return "[" + strings.Join(patterns, ",") + "]{" + strconv.Itoa(length) + "," + strconv.Itoa(length) + "}?"
 }
